@@ -11,6 +11,8 @@ source "${script_dir}/scripts/lib/logging.sh"
 # PE configuration location (typically mounted as volume)
 PE_CONF_FILE="${PE_CONF_FILE:-/etc/puppetlabs/pe/pe.conf}"
 PE_LICENSE_FILE="${PE_LICENSE_FILE:-/etc/puppetlabs/license.txt}"
+PE_INSTALLER_DEFAULT_CONF_FILE="${PE_INSTALLER_DEFAULT_CONF_FILE:-/etc/puppetlabs/enterprise/conf.d/pe.conf}"
+PE_INSTALLER_LOG_DIR="${PE_INSTALLER_LOG_DIR:-/var/log/puppetlabs/installer}"
 R10K_PRIVATE_KEY_PATH="${R10K_PRIVATE_KEY_PATH:-/etc/puppetlabs/keys/r10k-deploy-key}"
 R10K_PRIVATE_KEY_STAGING="${R10K_PRIVATE_KEY_STAGING:-/puppet/state/r10k/r10k-deploy-key.host}"
 
@@ -120,6 +122,26 @@ preflight_validation() {
   fi
 
   log_bootstrap_step "preflight_validation" "success"
+  return 0
+}
+
+prepare_installer_runtime_paths() {
+  log_bootstrap_step "prepare_installer_runtime_paths" "starting"
+
+  if ! mkdir -p "$(dirname "${PE_INSTALLER_DEFAULT_CONF_FILE}")" "${PE_INSTALLER_LOG_DIR}"; then
+    log_message ERROR "Could not create installer runtime directories"
+    log_bootstrap_step "prepare_installer_runtime_paths" "failure"
+    return 1
+  fi
+
+  if ! cp "${PE_CONF_FILE}" "${PE_INSTALLER_DEFAULT_CONF_FILE}"; then
+    log_message ERROR "Could not stage pe.conf to ${PE_INSTALLER_DEFAULT_CONF_FILE}"
+    log_bootstrap_step "prepare_installer_runtime_paths" "failure"
+    return 1
+  fi
+
+  log_message INFO "Prepared installer pe.conf at ${PE_INSTALLER_DEFAULT_CONF_FILE}"
+  log_bootstrap_step "prepare_installer_runtime_paths" "success"
   return 0
 }
 
@@ -302,6 +324,7 @@ prepare_r10k_ssh_materials() {
 # Write installing marker (T024)
 write_installing_marker() {
   log_bootstrap_step "set_installing_marker" "starting"
+  local image_version
 
   if ! set_installing_state; then
     log_message ERROR "Failed to set installing marker"
@@ -309,7 +332,24 @@ write_installing_marker() {
     return 1
   fi
 
-  persist_image_version "$(grep PE_VERSION /puppet/state/.build-metadata | cut -d'=' -f2)"
+  if ! sync_build_metadata_to_state; then
+    log_message ERROR "Failed to sync build metadata into ${PE_STATE_DIR}"
+    log_bootstrap_step "set_installing_marker" "failure"
+    return 1
+  fi
+
+  image_version="$(get_build_metadata_value "PE_VERSION" || true)"
+  if [ -z "${image_version}" ]; then
+    log_message ERROR "Build metadata did not contain PE_VERSION"
+    log_bootstrap_step "set_installing_marker" "failure"
+    return 1
+  fi
+
+  if ! persist_image_version "${image_version}"; then
+    log_message ERROR "Failed to persist image version metadata"
+    log_bootstrap_step "set_installing_marker" "failure"
+    return 1
+  fi
 
   log_message INFO "Lifecycle state transitioning to: installing"
   log_bootstrap_step "set_installing_marker" "success"
@@ -359,7 +399,13 @@ persist_install_completion() {
   log_bootstrap_step "persist_install_completion" "starting"
 
   local installed_version
-  installed_version=$(grep '^PE_VERSION' /puppet/state/.build-metadata | cut -d'=' -f2 2>/dev/null || echo "unknown")
+  installed_version="$(get_build_metadata_value "PE_VERSION" || true)"
+
+  if [ -z "${installed_version}" ]; then
+    log_message ERROR "Build metadata did not contain PE_VERSION"
+    log_bootstrap_step "persist_install_completion" "failure"
+    return 1
+  fi
 
   if ! persist_installed_version "${installed_version}"; then
     log_message ERROR "Failed to persist installed version"
@@ -492,6 +538,12 @@ main() {
   # Step 2b: Validate r10k private key when configured.
   if ! validate_r10k_private_key; then
     handle_bootstrap_failure "r10k_private_key_validation" "r10k private key missing, unreadable, or has unsafe permissions"
+    return 1
+  fi
+
+  # Step 2c: Prepare installer-specific runtime paths and default pe.conf staging.
+  if ! prepare_installer_runtime_paths; then
+    handle_bootstrap_failure "prepare_installer_runtime_paths" "Could not prepare installer runtime paths"
     return 1
   fi
 

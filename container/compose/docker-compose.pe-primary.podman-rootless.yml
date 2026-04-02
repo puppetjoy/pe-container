@@ -1,0 +1,76 @@
+version: '3.8'
+
+x-podman:
+  in_pod: false
+
+services:
+  pe-primary:
+    dns_search:
+      - .
+    hostname: pe-primary
+    build:
+      context: ../..
+      dockerfile: container/Dockerfile
+      args:
+        PE_VERSION: ${PE_VERSION}
+        PE_INSTALLER_TAR_PATH: ${PE_INSTALLER_TAR_PATH}
+
+    image: "pe-container:${PE_VERSION}"
+    container_name: pe-primary
+
+    ports:
+      - "8140:8140"
+      - "9443:443"
+      - "4433:4433"
+      - "8142:8142"
+      - "8143:8143"
+      - "8170:8170"
+      - "8081:8081"
+
+    volumes:
+      - ../../artifacts/runtime/pe-primary/etc:/etc/puppetlabs
+      - ../../artifacts/runtime/pe-primary/opt:/opt/puppetlabs
+      - ../../artifacts/runtime/pe-primary/logs:/var/log/puppetlabs
+      - ../../artifacts/runtime/pe-primary/state:/puppet/state
+      - ${PE_CONF_PATH:-../../config_examples/pe-primary.conf}:/etc/puppetlabs/pe/pe.conf:ro
+
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+
+    environment:
+      PE_STATE_DIR: /puppet/state
+      PE_INSTALLER_STAGING: /puppet/installer-staging
+      FACTER_hostname: pe-primary
+      FACTER_fqdn: pe-primary
+      FACTER_domain: ""
+      CODE_MANAGER_DEPLOY_METHOD: ${CODE_MANAGER_DEPLOY_METHOD:-bootstrap-deploys}
+      CODE_MANAGER_DEPLOY_USER: ${CODE_MANAGER_DEPLOY_USER:-code_deploy}
+      CODE_MANAGER_DEPLOY_PASSWORD: ${CODE_MANAGER_DEPLOY_PASSWORD:-}
+      CODE_MANAGER_BOOTSTRAP_LOGIN: ${CODE_MANAGER_BOOTSTRAP_LOGIN:-admin}
+      CODE_MANAGER_BOOTSTRAP_PASSWORD: ${CODE_MANAGER_BOOTSTRAP_PASSWORD:-}
+      CODE_MANAGER_TOKEN_LIFETIME: ${CODE_MANAGER_TOKEN_LIFETIME:-17520h}
+      CODE_MANAGER_TOKEN_LABEL: ${CODE_MANAGER_TOKEN_LABEL:-bootstrap-deploys-token}
+      CODE_MANAGER_TOKEN_FILE: ${CODE_MANAGER_TOKEN_FILE:-/puppet/state/code-manager/deploy-token}
+      CODE_MANAGER_DEPLOY_PAYLOAD: '${CODE_MANAGER_DEPLOY_PAYLOAD:-{"deploy-all": true}}'
+
+    restart: unless-stopped
+
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# Usage:
+#   Build image first:
+#     CONTAINER_ENGINE=podman make build PE_VERSION=<version> PE_INSTALLER_TAR_PATH=/abs/path/to/installer.tar.gz
+#   Start:
+#     PE_VERSION=<version> podman-compose -f container/compose/docker-compose.pe-primary.podman-rootless.yml up -d --no-build
+#   Recreate with persisted state:
+#     podman-compose -f container/compose/docker-compose.pe-primary.podman-rootless.yml down
+#     PE_VERSION=<version> podman-compose -f container/compose/docker-compose.pe-primary.podman-rootless.yml up -d --no-build
+#   Stop/start instead of restart under rootless Podman:
+#     podman-compose -f container/compose/docker-compose.pe-primary.podman-rootless.yml stop
+#     podman-compose -f container/compose/docker-compose.pe-primary.podman-rootless.yml start

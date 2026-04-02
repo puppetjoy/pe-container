@@ -4,7 +4,7 @@ This guide explains how to build a versioned PE container image from a local ins
 
 ## Prerequisites
 
-1. **Docker** installed and configured for building images
+1. **Podman or Docker** installed and configured for building images
 2. **Puppet Enterprise installer** downloaded and verified on your local filesystem  
    - Recommended: Verify SHA256 and/or GPG signature from Puppet's official source
 3. **Absolute file path** to the installer (Linux/Mac use `/path/to/installer.tar.gz`)
@@ -18,6 +18,13 @@ Use the provided `Makefile` target to build:
 PE_VERSION="2024.1.0"
 PE_INSTALLER_TAR_PATH="/opt/pe-installers/puppet-enterprise-2024.1.0-el-7-x86_64.tar.gz"
 
+make build PE_VERSION="${PE_VERSION}" PE_INSTALLER_TAR_PATH="${PE_INSTALLER_TAR_PATH}"
+```
+
+To force Podman explicitly:
+
+```bash
+CONTAINER_ENGINE=podman \
 make build PE_VERSION="${PE_VERSION}" PE_INSTALLER_TAR_PATH="${PE_INSTALLER_TAR_PATH}"
 ```
 
@@ -44,8 +51,8 @@ make build PE_VERSION="${PE_VERSION}" PE_INSTALLER_TAR_PATH="${PE_INSTALLER_TAR_
 
 4. **Lifecycle Scripts Setup**
    - Copies entrypoint, healthcheck, bootstrap, state management into container
-   - Configures tini as PID 1 for signal handling
-   - Wires Docker healthcheck endpoint
+   - Configures systemd as PID 1 for PE service management
+   - Wires container healthcheck endpoint
 
 5. **Image Tagging**
    - Tags image as `pe-container:${PE_VERSION}` and `pe-container:latest`
@@ -56,22 +63,56 @@ make build PE_VERSION="${PE_VERSION}" PE_INSTALLER_TAR_PATH="${PE_INSTALLER_TAR_
 On success, you'll see:
 ```
 [Build] Validating PE_VERSION and PE_INSTALLER_TAR_PATH...
-[Build] Starting Docker build with PE_VERSION=2024.1.0...
+[Build] Starting <container-engine> build with PE_VERSION=2024.1.0...
 ... (docker build output)
 [Build] SUCCESS: Image tagged as pe-container:2024.1.0
 ```
 
-On failure, docker build exits with clear error messaging:
+On failure, the container build exits with clear error messaging:
 ```
 ERROR: PE_INSTALLER_TAR_PATH file not found: /nonexistent/installer.tar.gz
 ```
 
 ## Using the Built Image
 
-After build completes, run with:
+### Podman Rootless Compose Profile
+
+For a rootless Podman primary-only path, use the dedicated compose profile and keep runtime state under the project `artifacts/` directory:
 
 ```bash
-docker-compose -f container/compose/docker-compose.pe-primary.yml up -d
+PE_VERSION="2024.1.0"
+PE_CONF_PATH="$PWD/config_examples/pe-primary.conf"
+
+PE_VERSION="${PE_VERSION}" \
+PE_CONF_PATH="${PE_CONF_PATH}" \
+podman-compose -f container/compose/docker-compose.pe-primary.podman-rootless.yml up -d --no-build
+```
+
+This profile:
+
+- Uses project-local bind mounts under `./artifacts/runtime/pe-primary/`
+- Mounts `pe.conf` read-only into `/etc/puppetlabs/pe/pe.conf`
+- Forces the primary hostname/Facter identity to `pe-primary`
+- Publishes the PE console on `https://localhost:9443`
+- Skips the optional initial Code Manager deploy when `pe.conf` does not enable Code Manager/r10k
+
+Use `stop` and `start` for normal lifecycle management:
+
+```bash
+podman-compose -f container/compose/docker-compose.pe-primary.podman-rootless.yml stop
+podman-compose -f container/compose/docker-compose.pe-primary.podman-rootless.yml start
+```
+
+Do not treat `down` followed by `up` as a restart. That destroys the original bootstrapped container and should be treated as a destructive reinstall path for this runtime model.
+
+If your host enforces SELinux, you may need to relabel bind mounts or adjust local policy before the container can manage cgroups under rootless Podman.
+
+### Compose / Docker-Oriented Profile
+
+After build completes, the Docker-oriented compose profile remains available:
+
+```bash
+docker-compose -f container/compose/docker-compose.pe-primary.yml up -d --no-build
 ```
 
 Default example configs now live in `config_examples/`:
@@ -120,10 +161,10 @@ PE_CONF_PATH="$PWD/config_examples/pe-code-manager-rbac.conf" docker-compose -f 
 
 Compose defaults `R10K_PRIVATE_KEY_PATH` to `/etc/puppetlabs/keys/r10k-deploy-key` in-container.
 
-Or manually:
+Or manually with a generic OCI engine:
 
 ```bash
-docker run \
+podman run \
   --name pe-primary \
   --volume pe-config:/etc/puppetlabs \
   --volume pe-data:/opt/puppetlabs \
@@ -142,7 +183,7 @@ Ensure the path starts with `/`. Relative paths (e.g., `./installer.tar.gz` or `
 
 ### "PE_INSTALLER_TAR_PATH file not found"
 
-Verify the installer is located at the path you provided and is readable by your user/Docker:
+Verify the installer is located at the path you provided and is readable by your user/container engine:
 ```bash
 ls -l /opt/pe-installers/puppet-enterprise-*.tar.gz
 ```
@@ -231,4 +272,3 @@ docker compose -f container/compose/docker-compose.connected-nodes.yml up -d
 - See [Container Runtime Contract](../specs/001-containerize-pe/contracts/container-runtime.md) for runtime behavior and lifecycle
 - See [Connected Nodes Runbook](./docs/connected-nodes.md) for agent onboarding and continuity procedures
 - See [Scope Boundaries](./docs/scope-boundaries.md) for what this container does and does not manage
-

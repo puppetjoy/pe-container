@@ -35,6 +35,24 @@ extract_first_hocon_string_value() {
   printf '%s\n' "${rhs}" | sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^"//; s/"$//'
 }
 
+pe_conf_enables_code_manager() {
+  local pe_conf_file="$1"
+
+  if [ ! -f "${pe_conf_file}" ]; then
+    return 1
+  fi
+
+  if grep -Eq '^[[:space:]]*("puppet_enterprise::profile::master::code_manager_auto_configure"|code_manager_auto_configure)[[:space:]]*=[[:space:]]*true([[:space:]]|$)' "${pe_conf_file}"; then
+    return 0
+  fi
+
+  if grep -Eq '^[[:space:]]*("puppet_enterprise::profile::master::r10k_remote"|"puppet_enterprise::profile::master::r10k_private_key"|"puppet_enterprise::profile::master::code_manager_webhook_token"|"code_manager_webhook_token"|"webhook_auth_token")[[:space:]]*=' "${pe_conf_file}"; then
+    return 0
+  fi
+
+  return 1
+}
+
 persist_code_manager_token() {
   local token="$1"
   local method="$2"
@@ -97,6 +115,12 @@ main() {
     if [ -n "${webhook_line}" ]; then
       webhook_token=$(extract_first_hocon_string_value "${webhook_line}")
     fi
+  fi
+
+  if [ -z "${deploy_token}" ] && [ -z "${webhook_token}" ] && [ "${method}" = "bootstrap-deploys" ] && ! pe_conf_enables_code_manager "${pe_conf_file}"; then
+    log_message INFO "pe.conf does not enable Code Manager or r10k; skipping initial code deploy"
+    log_bootstrap_step "trigger_initial_code_deploy" "skipped"
+    return 0
   fi
 
   if [ "${method}" = "auto" ]; then

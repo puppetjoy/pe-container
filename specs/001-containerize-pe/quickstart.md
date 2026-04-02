@@ -2,11 +2,11 @@
 
 ## Goal
 
-Validate the end-to-end operator workflow: build a versioned image from local installer tar.gz input, then bootstrap, restart, and recover runtime state deterministically.
+Validate the end-to-end operator workflow: build a versioned image from local installer tar.gz input, then bootstrap, restart the same container instance, and recover runtime state deterministically.
 
 ## Prerequisites
 
-- Docker Engine (or compatible OCI runtime) on Linux
+- Docker Engine or Podman on Linux
 - Local Puppet Enterprise installer tar.gz artifact at an absolute path
 - Desired PE version string for image tagging/build metadata
 - Valid `pe.conf` including console password for first-time install
@@ -21,11 +21,9 @@ Example workflow:
 PE_VERSION=2025.2.0
 PE_INSTALLER_TAR_PATH=/path/to/puppet-enterprise-${PE_VERSION}.tar.gz
 
-docker build \
-  --build-arg PE_VERSION=${PE_VERSION} \
-  --build-arg PE_INSTALLER_TAR_PATH=${PE_INSTALLER_TAR_PATH} \
-  -t pe-container:${PE_VERSION} \
-  container/
+make build \
+  PE_VERSION=${PE_VERSION} \
+  PE_INSTALLER_TAR_PATH=${PE_INSTALLER_TAR_PATH}
 ```
 
 Expected result:
@@ -33,12 +31,12 @@ Expected result:
 - Build succeeds only when required inputs are valid.
 - Build fails if `PE_INSTALLER_TAR_PATH` is not absolute.
 - Output image is version-identifiable and contains lifecycle scripts.
-- Installer content is extracted into a container-local staging location for first install.
+- Installer archive is staged into a container-local location for first install.
 - Invalid/missing installer path fails build with actionable errors.
 
 ## 2. Prepare Persistence Layer
 
-Example workflow:
+Docker-oriented example workflow:
 
 ```bash
 docker volume create pe-etc
@@ -49,20 +47,21 @@ docker volume create pe-logs
 Expected result:
 
 - Persistence targets are available before first run.
+- Rootless Podman may use bind-mounted project-local directories instead of named volumes.
 
 ## 3. First Boot (T030 - Validation Steps)
 
-Example workflow:
+Validated rootless Podman example workflow:
 
 ```bash
-docker run --name pe-primary \
-  -v pe-etc:/etc/puppetlabs \
-  -v pe-opt:/opt/puppetlabs \
-  -v pe-logs:/var/log/puppetlabs \
-  -v $(pwd)/pe.conf:/config/pe.conf:ro \
-  -v $(pwd)/license:/config/license:ro \
-  pe-container:${PE_VERSION}
+PE_CONF_PATH=$PWD/config_examples/pe-primary.conf
+
+PE_VERSION=${PE_VERSION} \
+PE_CONF_PATH=${PE_CONF_PATH} \
+podman-compose -f container/compose/docker-compose.pe-primary.podman-rootless.yml up -d --no-build
 ```
+
+Equivalent Docker-oriented workflows may use `docker run` or `docker-compose` with the existing Docker profile, but the validated Podman path for this repository is the rootless compose profile above.
 
 ### Bootstrap Validation Checklist
 
@@ -71,14 +70,14 @@ After container starts, validate bootstrap progress through these steps:
 #### Step 3a: Verify Configuration Validation
 ```bash
 # Expected: preflight_validation succeeds
-docker logs pe-primary | grep "preflight_validation"
+podman exec pe-primary journalctl -u pe-container-bootstrap.service --no-pager | grep "preflight_validation"
 # Output: [Bootstrap] Success: preflight_validation
 ```
 
 #### Step 3b: Verify Console Password Validation
 ```bash
 # Expected: console_password validation succeeds
-docker logs pe-primary | grep "console_password_validation"
+podman exec pe-primary journalctl -u pe-container-bootstrap.service --no-pager | grep "console_password_validation"
 # Output: [Bootstrap] Success: console_password_validation
 ```
 
@@ -90,46 +89,37 @@ grep "^console_password" /path/to/pe.conf | head -1
 #### Step 3c: Verify Installing State Transition
 ```bash
 # Expected: lifecycle state transitions to "installing"
-docker logs pe-primary | grep "set_installing_marker"
+podman exec pe-primary journalctl -u pe-container-bootstrap.service --no-pager | grep "set_installing_marker"
 # Output: [Bootstrap] Success: set_installing_marker
 ```
 
 #### Step 3d: Monitor Installer Execution
 ```bash
 # Expected: installer runs (15-30 minutes typical for PE)
-# Monitor logs in real-time
-docker logs -f pe-primary
-
-# Look for progress indicators from PE installer
-# This phase typically outputs lines like:
-# - Installation progress checks
-# - Service startup messages
-# - Database initialization
+# Monitor bootstrap journal and installer log
+podman exec pe-primary journalctl -u pe-container-bootstrap.service -f
+podman exec pe-primary tail -f /var/log/puppetlabs/installer/*.install.log
 ```
 
 #### Step 3e: Verify Installation Completion
 ```bash
 # Expected: install completion marker persisted
-docker logs pe-primary | grep "persist_install_completion"
-# Output: [Bootstrap] Success: persist_install_completion
+podman exec pe-primary test -f /puppet/state/.installed && echo "installed"
+# Output: installed
 ```
 
 #### Step 3f: Verify Installer Cleanup
 ```bash
-# Expected: installer artifacts removed
-docker logs pe-primary | grep "cleanup_installer_artifacts"
-# Output: [Bootstrap] Success: cleanup_installer_artifacts
-
 # Confirm staging directory is empty:
-docker exec pe-primary ls -la /puppet/installer-staging/
+podman exec pe-primary ls -la /puppet/installer-staging/
 # Should be empty or show only subdirectory structure, no tar.gz
 ```
 
 #### Step 3g: Verify Bootstrap Complete
 ```bash
-# Expected: Final bootstrap success message
-docker logs pe-primary | grep "Bootstrap Complete"
-# Output: === Bootstrap Complete ===
+# Expected: PE healthcheck passes
+podman exec pe-primary /puppet/healthcheck.sh
+# Output: exits 0
 ```
 
 Expected result:
@@ -138,43 +128,37 @@ Expected result:
 - All bootstrap validation steps succeed in sequence.
 - Lifecycle markers and version marker are persisted on success.
 - Installer tar.gz and extracted installer payload are removed from runtime filesystem after install verification.
-- Service reaches healthy `/status/v1/simple`.
+- Service reaches healthy installed state.
 
 
 ## 4. Restart Validation (T038 - Restart Behavior)
 
-After successful bootstrap completion, validate restart behavior:
+After successful bootstrap completion, validate same-container restart behavior:
 
 ### Step 4a: Initial Health Check
 ```bash
-# Verify container is healthy after bootstrap  
-docker ps --format 'table {{.Names}}\t{{.Status}}'
-# Expected: Status shows "healthy"
-
 # Verify via health endpoint
-docker exec pe-primary /puppet/healthcheck.sh
+podman exec pe-primary /puppet/healthcheck.sh
 echo "Exit code: $?"  # Should be 0 (healthy)
 ```
 
 ### Step 4b: Trigger Container Restart
 ```bash
-# Stop and restart the container
-docker stop pe-primary
-docker start pe-primary
+# Stop and start the same container instance
+podman-compose -f container/compose/docker-compose.pe-primary.podman-rootless.yml stop
+podman-compose -f container/compose/docker-compose.pe-primary.podman-rootless.yml start
 
 # Monitor startup logs (should skip installer)
-docker logs pe-primary | tail -20
+podman exec pe-primary journalctl -u pe-container-bootstrap.service --no-pager | tail -20
 # Expected: "Restoring from persisted state" (NOT "Starting: preflight_validation")
 ```
 
+Do not use `podman-compose down` followed by `up` as a restart test. That is a destructive recreate workflow and is outside the supported restart contract.
+
 ### Step 4c: Verify Restore, Not Reinstall
 ```bash
-# Confirm no bootstrap re-execution
-docker logs pe-primary | grep -c "preflight_validation" || echo "0"
-# Expected: Does not show bootstrap steps (or shows 0 matches)
-
 # Confirm restore path was taken
-docker logs pe-primary | grep "Restoring from persisted state"
+podman exec pe-primary journalctl -u pe-container-bootstrap.service --no-pager | grep "Restoring from persisted state"
 # Expected: Found in logs
 ```
 
@@ -182,21 +166,18 @@ docker logs pe-primary | grep "Restoring from persisted state"
 ```bash
 # Verify container is still healthy
 sleep 10  # Wait for services to stabilize
-docker ps --format 'table {{.Names}}\t{{.Status}}'
-# Expected: Status still shows "healthy"
-
-docker exec pe-primary /puppet/healthcheck.sh
+podman exec pe-primary /puppet/healthcheck.sh
 echo "Exit code: $?"  # Should be 0 (healthy)
 ```
 
 ### Step 4e: Verify Persistence Across Restart
 ```bash
 # Check that PE configuration is preserved
-docker exec pe-primary [ -f /etc/puppetlabs/pe/pe.conf ] && echo "Found" || echo "Missing"
+podman exec pe-primary test -f /etc/puppetlabs/pe/pe.conf && echo "Found" || echo "Missing"
 # Expected: "Found"
 
 # Verify version marker matches
-docker exec pe-primary cat /puppet/state/.pe-version 2>/dev/null
+podman exec pe-primary cat /puppet/state/.pe-version 2>/dev/null
 # Expected: Shows version number (e.g., "2024.7.0")
 ```
 
@@ -212,29 +193,27 @@ docker exec pe-primary cat /puppet/state/.pe-version 2>/dev/null
 - Omit `PE_VERSION` or point `PE_INSTALLER_TAR_PATH` to missing file.
 - Confirm build fails fast and no successful build artifact is reported.
 
-### Version Mismatch on Restart (T038)
+### Version Mismatch on New Image Startup (T038)
 
-- Start a different image version against existing persisted state.
+- Build a different image version from the existing installed state.
+- Attempt to start that image against persisted state from the older version.
 - Confirm startup is blocked with operator-action-required messaging.
 
 ```bash
-# After successful bootstrap with version 2024.7.0, create new image with 2025.0.0
+# After successful bootstrap with version 2024.7.0, build a new image with 2025.0.0
 PE_VERSION_OLD="2024.7.0"
 PE_VERSION_NEW="2025.0.0"
 
-# Build new version image
-docker build \
-  --build-arg PE_VERSION=${PE_VERSION_NEW} \
-  --build-arg PE_INSTALLER_TAR_PATH=/path/to/pe-${PE_VERSION_NEW}.tar.gz \
-  -t pe-container:${PE_VERSION_NEW} .
+make build \
+  PE_VERSION=${PE_VERSION_NEW} \
+  PE_INSTALLER_TAR_PATH=/path/to/puppet-enterprise-${PE_VERSION_NEW}.tar.gz
 
-# Tag as latest and restart (against old volumes)
-docker tag pe-container:${PE_VERSION_NEW} pe-container:latest
-docker restart pe-primary
+# Attempt to start the new image against persisted state from ${PE_VERSION_OLD}
+# using your container runtime. This is not a supported restart workflow;
+# the expected behavior is an explicit version-mismatch failure.
 
 # Verify blocked with version mismatch error
-docker logs pe-primary | grep "Version mismatch"  # Expected
-docker ps pe-primary  # Should show exited state
+<runtime logs> | grep "Version mismatch"
 ```
 
 ### Partial Install Recovery (T038)

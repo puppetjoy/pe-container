@@ -42,3 +42,4 @@ temp/
 container/.build/
 tests/artifacts/
 ./secrets/
+artifacts/

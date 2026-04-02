@@ -12,32 +12,30 @@ Define the operator-facing build contract that produces a runnable PE container 
 ## Input Constraints
 
 - `PE_INSTALLER_TAR_PATH` must be an absolute path.
-- `PE_INSTALLER_TAR_PATH` must reference a readable local file available to Docker build workflow.
+- `PE_INSTALLER_TAR_PATH` must reference a readable local file available to the selected OCI build workflow.
 - Installer artifact must be a valid PE installer tar.gz for the requested workflow.
 - Build must fail fast if required inputs are missing or invalid.
 
 ## Build-Time Installer Handling
 
-- Build MUST extract installer tar.gz into a container-local staging location ready for first-time installation.
+- Build MUST stage installer tar.gz into a container-local staging location for first-time installation.
 - Build MUST record enough metadata for runtime to validate installer/version compatibility.
 
 ## Build Invocation Shape (Logical)
 
 ```bash
-docker build \
-  --build-arg PE_VERSION=<version> \
-  --build-arg PE_INSTALLER_TAR_PATH=<local-path> \
-  -t pe-container:<version> \
-  container/
+make build \
+  PE_VERSION=<version> \
+  PE_INSTALLER_TAR_PATH=<absolute-local-path>
 ```
 
-This command shape is contractual guidance; implementation may wrap it in `make` while preserving the same required inputs and behavior.
+Equivalent Docker or Podman-native build wrappers are acceptable as long as they preserve the same required inputs and behavior.
 
 ## Build Outputs
 
 - A version-identifiable OCI image tag.
 - Embedded lifecycle scripts required for runtime behavior.
-- Embedded installer payload staged and extracted for first-time installation corresponding to exactly one PE version.
+- Embedded installer payload staged for first-time installation corresponding to exactly one PE version.
 - Build metadata sufficient for runtime version compatibility checks.
 
 ## Failure Contract

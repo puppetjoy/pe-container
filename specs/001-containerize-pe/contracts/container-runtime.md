@@ -7,13 +7,14 @@ This contract specifies the deterministic behavior of restarted PE containers, i
 ## Scope (T043)
 
 ### This Contract Covers
-- **Restart**: Lifecycle after successful first-boot bootstrap
+- **Restart**: Lifecycle after successful first-boot bootstrap when the same container instance is stopped and started again
 - **Restore**: Recovering PE from persisted volumes
 - **Reset**: Manual operator-triggered state cleanup
 - **Connected Nodes**: Agent nodes that connect to this PE primary for Puppet runs and classification
 
 ### Out of Scope
 - In-place PE version upgrades (requires new image build)
+- Successful fresh-container recreation semantics after removing the original bootstrapped container
 - Automatic retry after installation failure
 - Configuration drift application from pe.conf after bootstrap
 - Agent node infrastructure (OS provisioning, network, DNS)
@@ -43,6 +44,7 @@ This contract specifies the deterministic behavior of restarted PE containers, i
 - Container has completed successful bootstrap (lifecycle state = `installed`)
 - All persistence volumes are accessible (`pe-config`, `pe-data`, `pe-logs`, `pe-state`)
 - Same PE version image is used for restart
+- The original bootstrapped container instance is restarted via stop/start semantics rather than being removed and recreated
 
 **Behavior - (T034: Restore)** :
 - Checks lifecycle state = installed
@@ -54,14 +56,18 @@ This contract specifies the deterministic behavior of restarted PE containers, i
 
 **Contract Guarantee**: ✅ Deterministic restart without reinstall
 
+**Clarification**:
+- Supported examples: `docker stop` + `docker start`, `docker restart`, `podman-compose stop` + `podman-compose start`
+- Not covered by this contract: `docker compose down && up`, `podman-compose down && up`, or any workflow that removes the original container and creates a fresh one
+
 ---
 
-### Scenario 2: Restart Finds Persisted State but Version Mismatch
+### Scenario 2: Startup Attempt Finds Persisted State but Version Mismatch
 
 **Preconditions**:
 - Container has successfully completed bootstrap with PE version X
-- New container image is built with PE version Y (Y ≠ X)
-- Restart is attempted using new image against volume from old version
+- Operator attempts to start a container/image built with PE version Y (Y ≠ X) against persisted state from version X
+- This is not a supported restart workflow, but runtime must still fail fast and explicitly
 
 **Behavior - (T032: Version Enforcement)**:
 - Checks lifecycle state = installed
@@ -131,11 +137,13 @@ This contract specifies the deterministic behavior of restarted PE containers, i
 - ✅ Provide valid build artifact image produced from approved build process.
 - ✅ Provide `pe.conf` and license material before first boot.
 - ✅ Reuse same image version with same persistence layer for restart.
+- ✅ Use same-container lifecycle operations for restart validation.
 - ✅ Execute explicit reset flow after `failed`/`reset-required` states.
 
 ## Unsupported Operator Actions
 
 - ❌ Treating image version change as in-place upgrade with existing persisted state.
+- ❌ Treating fresh-container recreation (`down`/`up`, remove/recreate) as equivalent to restart.
 - ❌ Expecting post-install `pe.conf` edits to trigger startup reconfiguration.
 - ❌ Expecting automatic resume/retry after failed first install (including repeated agent runs) without explicit reset.
 

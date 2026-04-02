@@ -7,7 +7,7 @@ services:
     hostname: pe-primary
     cgroup: host
     build:
-      context: .
+      context: ../..
       dockerfile: container/Dockerfile
       args:
         PE_VERSION: ${PE_VERSION}

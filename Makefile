@@ -3,25 +3,35 @@
 # PE Container Build and Runtime Helpers
 # Usage: make build PE_VERSION=2024.1 PE_INSTALLER_TAR_PATH=/path/to/installer.tar.gz
 
+CONTAINER_ENGINE ?= docker
 PE_VERSION ?= 
 PE_INSTALLER_TAR_PATH ?= 
 PE_INSTALLER_CONTEXT_PATH ?= container/assets/pe-installer/installer.tar.gz
 CONTAINER_NAME ?= pe-primary
 IMAGE_NAME ?= pe-container
+IMAGE_REF ?= $(IMAGE_NAME):$(PE_VERSION)
 
 help:
 	@echo "Puppet Enterprise Container Commands"
 	@echo ""
+	@echo "Container engine: $(if $(CONTAINER_ENGINE),$(CONTAINER_ENGINE),<not found>)"
+	@echo ""
 	@echo "Build targets:"
-	@echo "  make build PE_VERSION=<version> PE_INSTALLER_TAR_PATH=<path/to/installer.tar.gz>"
+	@echo "  make build PE_VERSION=<version> PE_INSTALLER_TAR_PATH=<absolute/path/to/installer.tar.gz>"
 	@echo ""
 	@echo "Runtime targets:"
-	@echo "  make run CONTAINER_NAME=<name> IMAGE_NAME=<image>"
+	@echo "  make run CONTAINER_NAME=<name> IMAGE_NAME=<image> PE_VERSION=<version>"
 	@echo "  make reset-state CONTAINER_NAME=<name>"
 	@echo "  make healthcheck CONTAINER_NAME=<name>"
 	@echo ""
+	@echo "Podman rootless compose profile: container/compose/docker-compose.pe-primary.podman-rootless.yml"
+	@echo ""
 
 build:
+	@if [ -z "$(CONTAINER_ENGINE)" ]; then \
+		echo "ERROR: No supported container engine found (expected podman or docker)"; \
+		exit 1; \
+	fi
 	@if [ -z "$(PE_VERSION)" ] || [ -z "$(PE_INSTALLER_TAR_PATH)" ]; then \
 		echo "ERROR: PE_VERSION and PE_INSTALLER_TAR_PATH are required"; \
 		echo "Usage: make build PE_VERSION=<version> PE_INSTALLER_TAR_PATH=<path>"; \
@@ -41,11 +51,11 @@ build:
 		*) echo "ERROR: PE_INSTALLER_TAR_PATH must be an absolute path (start with /): $(PE_INSTALLER_TAR_PATH)"; exit 1 ;; \
 	esac
 	@mkdir -p "$(dir $(PE_INSTALLER_CONTEXT_PATH))"
-	@echo "[Build] Staging installer into Docker build context: $(PE_INSTALLER_CONTEXT_PATH)"
+	@echo "[Build] Staging installer into OCI build context: $(PE_INSTALLER_CONTEXT_PATH)"
 	@cp -f "$(PE_INSTALLER_TAR_PATH)" "$(PE_INSTALLER_CONTEXT_PATH)"
-	@echo "[Build] Starting Docker build with PE_VERSION=$(PE_VERSION)..."
+	@echo "[Build] Starting $(CONTAINER_ENGINE) build with PE_VERSION=$(PE_VERSION)..."
 	@set -e; \
-	docker build \
+	"$(CONTAINER_ENGINE)" build \
 		--build-arg PE_VERSION="$(PE_VERSION)" \
 		--build-arg PE_INSTALLER_TAR_PATH="$(PE_INSTALLER_TAR_PATH)" \
 		--build-arg PE_INSTALLER_TAR_CONTEXT_PATH="$(PE_INSTALLER_CONTEXT_PATH)" \
@@ -63,18 +73,34 @@ build:
 	fi
 
 run:
-	docker run \
+	@if [ -z "$(CONTAINER_ENGINE)" ]; then \
+		echo "ERROR: No supported container engine found (expected podman or docker)"; \
+		exit 1; \
+	fi
+	@if [ -z "$(PE_VERSION)" ]; then \
+		echo "ERROR: PE_VERSION is required"; \
+		exit 1; \
+	fi
+	"$(CONTAINER_ENGINE)" run \
 		--name "$(CONTAINER_NAME)" \
 		--detach \
 		--volume pe-config:/etc/puppetlabs \
 		--volume pe-data:/opt/puppetlabs \
 		--volume pe-logs:/var/log/puppetlabs \
-		"$(IMAGE_NAME)"
+		"$(IMAGE_REF)"
 
 reset-state:
-	docker exec "$(CONTAINER_NAME)" /puppet/reset-runtime-state.sh
+	@if [ -z "$(CONTAINER_ENGINE)" ]; then \
+		echo "ERROR: No supported container engine found (expected podman or docker)"; \
+		exit 1; \
+	fi
+	"$(CONTAINER_ENGINE)" exec "$(CONTAINER_NAME)" /puppet/reset-runtime-state.sh
 
 healthcheck:
-	docker exec "$(CONTAINER_NAME)" /puppet/healthcheck.sh
+	@if [ -z "$(CONTAINER_ENGINE)" ]; then \
+		echo "ERROR: No supported container engine found (expected podman or docker)"; \
+		exit 1; \
+	fi
+	"$(CONTAINER_ENGINE)" exec "$(CONTAINER_NAME)" /puppet/healthcheck.sh
 
 # TODO: Additional targets for compose stack management

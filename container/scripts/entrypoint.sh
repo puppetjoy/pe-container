@@ -46,6 +46,8 @@ startup_orchestrator() {
 
     if [ "$(get_lifecycle_state)" = "installed" ] && ! validate_installed_runtime_artifacts; then
         log_message ERROR "Installed marker exists, but required PE runtime artifacts are missing"
+        log_message ERROR "This usually means a fresh container was created from persisted volumes after the original bootstrapped container was removed"
+        log_message ERROR "Use stop/start on the same container for normal operations; down/up is a destructive reinstall path for this runtime model"
         set_reset_required_state || true
         log_message ERROR "Please run: docker exec CONTAINER /puppet/reset-runtime-state.sh && docker restart CONTAINER"
         return 1
@@ -135,7 +137,7 @@ healthcheck_command() {
 reset_state_command() {
     log_message WARN "Operator reset requested - clearing all lifecycle markers"
     clear_all_markers
-    rm -f "${PE_VERSION_FILE}" "${PE_IMAGE_VERSION_FILE}" 2>/dev/null || true
+    rm -f "${PE_VERSION_FILE}" "${PE_IMAGE_VERSION_FILE}" "${PE_BUILD_METADATA_FILE}" 2>/dev/null || true
     log_message INFO "Reset complete - container is now in 'uninitialized' state. Restart to begin fresh bootstrap."
     return 0
 }

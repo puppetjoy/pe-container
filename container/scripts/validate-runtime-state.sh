@@ -186,6 +186,16 @@ validate_installed_runtime_artifacts() {
         missing=1
     fi
 
+    if [ ! -f "/usr/lib/systemd/system/pe-puppetserver.service" ]; then
+        log_integrity_issue "runtime_missing" "Installed state is set, but PE systemd unit files are missing from this container layer"
+        missing=1
+    fi
+
+    if ! getent passwd pe-webserver >/dev/null 2>&1; then
+        log_integrity_issue "runtime_missing" "Installed state is set, but PE service accounts are missing from this container layer"
+        missing=1
+    fi
+
     return "$missing"
 }
 

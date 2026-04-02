@@ -13,9 +13,11 @@ PE_MARKER_RESET_REQUIRED="${PE_STATE_DIR}/.reset-required"
 # Version metadata (persisted)
 PE_VERSION_FILE="${PE_STATE_DIR}/.pe-version"
 PE_IMAGE_VERSION_FILE="${PE_STATE_DIR}/.image-version"
+PE_BUILD_METADATA_FILE="${PE_STATE_DIR}/.build-metadata"
 
 # Installer staging
 PE_INSTALLER_STAGING="${PE_INSTALLER_STAGING:-/puppet/installer-staging}"
+PE_BUILD_METADATA_FALLBACK="${PE_INSTALLER_STAGING}/.build-metadata"
 
 # Initialize state directory if needed
 init_state_dir() {
@@ -102,6 +104,36 @@ get_persisted_image_version() {
     else
         echo ""
     fi
+}
+
+get_build_metadata_path() {
+    if [ -f "${PE_BUILD_METADATA_FILE}" ]; then
+        printf '%s\n' "${PE_BUILD_METADATA_FILE}"
+        return 0
+    fi
+
+    if [ -f "${PE_BUILD_METADATA_FALLBACK}" ]; then
+        printf '%s\n' "${PE_BUILD_METADATA_FALLBACK}"
+        return 0
+    fi
+
+    return 1
+}
+
+sync_build_metadata_to_state() {
+    local metadata_path
+
+    metadata_path="$(get_build_metadata_path)" || return 1
+    init_state_dir || return 1
+    cp "${metadata_path}" "${PE_BUILD_METADATA_FILE}" || return 1
+}
+
+get_build_metadata_value() {
+    local key="$1"
+    local metadata_path
+
+    metadata_path="$(get_build_metadata_path)" || return 1
+    grep "^${key}=" "${metadata_path}" | head -n 1 | cut -d'=' -f2-
 }
 
 # Validate installer staging directory
@@ -212,4 +244,5 @@ verify_installer_version_match() {
 }
 
 export PE_STATE_DIR PE_MARKER_INSTALLING PE_MARKER_INSTALLED PE_MARKER_FAILED PE_MARKER_RESET_REQUIRED
-export PE_VERSION_FILE PE_IMAGE_VERSION_FILE PE_INSTALLER_STAGING
+export PE_VERSION_FILE PE_IMAGE_VERSION_FILE PE_BUILD_METADATA_FILE
+export PE_INSTALLER_STAGING PE_BUILD_METADATA_FALLBACK
