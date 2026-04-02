@@ -16,6 +16,9 @@ main() {
             ;;
         installed)
             if [ -x /opt/puppetlabs/bin/puppet ] && \
+               rpm -q pe-puppetserver pe-puppetdb pe-puppetdb-termini >/dev/null 2>&1 && \
+               [ -f /usr/lib/systemd/system/pe-puppetserver.service ] && \
+               [ -f /usr/lib/systemd/system/pe-puppetdb.service ] && \
                [ -f /etc/puppetlabs/puppet/puppet.conf ] && \
                [ -f "${COMPILER_READY_MARKER}" ]; then
                 log_message INFO "[Healthcheck] Disconnected compiler reference bootstrap complete"

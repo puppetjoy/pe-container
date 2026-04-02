@@ -6,6 +6,7 @@ It does three things:
 
 - builds a separate compiler reference image
 - installs `puppet-agent` from the PE primary package repo at first boot
+- installs the core PE compiler RPM set from the PE primary package repo at first boot
 - bootstraps that container locally with `puppet apply`
 - keeps compiler runtime inputs and generated state under project-local `artifacts/`
 
@@ -50,9 +51,10 @@ At first boot the compiler reference container:
 2. derives `COMPILER_FQDN` / `COMPILER_CERTNAME`
 3. verifies that the PE primary package repo is reachable
 4. installs `puppet-agent` from `https://pe-primary:8140/packages/current/el-9-x86_64.repo` by default
-5. writes runtime Hiera data into `/puppet/state/compiler/`
-6. runs local `puppet apply` against the module in `container/compiler/puppet/modules/`
-7. persists a bootstrap summary and marks the container installed
+5. installs the core PE compiler packages from that same PE package repo
+6. writes runtime Hiera data into `/puppet/state/compiler/`
+7. runs local `puppet apply` against the module in `container/compiler/puppet/modules/`
+8. persists a bootstrap summary and marks the container installed
 
 The local module currently renders:
 
@@ -62,7 +64,21 @@ The local module currently renders:
 
 That gives us a stable local convergence contract before we start layering in PE-specific compiler integration.
 
+The default compiler package set is:
+
+- `pe-puppet-enterprise-release`
+- `pe-java17`
+- `pe-bouncy-castle-jars`
+- `pe-license`
+- `pe-puppetserver`
+- `pe-puppetdb`
+- `pe-puppetdb-termini`
+- `pe-modules`
+- `pe-tasks`
+- `pe-backup-tools`
+
 If your primary is reachable on a different name or package endpoint, override `PE_PRIMARY_HOST`, `PE_PRIMARY_PORT`, or `PE_PACKAGE_REPO_URL` in the compose environment.
+If you need to experiment with a narrower or broader package surface, override `PE_COMPILER_PACKAGE_LIST`.
 
 ## Health And Inspection
 

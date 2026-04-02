@@ -20,6 +20,7 @@ PE_PRIMARY_PORT="${PE_PRIMARY_PORT:-8140}"
 PE_CONSOLE_URL="${PE_CONSOLE_URL:-https://${PE_PRIMARY_HOST}:443}"
 PE_PACKAGE_REPO_URL="${PE_PACKAGE_REPO_URL:-https://${PE_PRIMARY_HOST}:${PE_PRIMARY_PORT}/packages/current/el-9-x86_64.repo}"
 PE_PACKAGE_REPO_FILE="${PE_PACKAGE_REPO_FILE:-/etc/yum.repos.d/pe-primary-compiler.repo}"
+PE_COMPILER_PACKAGE_LIST="${PE_COMPILER_PACKAGE_LIST:-pe-puppet-enterprise-release pe-java17 pe-bouncy-castle-jars pe-license pe-puppetserver pe-puppetdb pe-puppetdb-termini pe-modules pe-tasks pe-backup-tools}"
 
 yaml_escape() {
     printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
@@ -148,6 +149,30 @@ install_pe_puppet_agent() {
     log_bootstrap_step "install_pe_puppet_agent" "success"
 }
 
+install_pe_compiler_packages() {
+    log_bootstrap_step "install_pe_compiler_packages" "starting"
+
+    if rpm -q pe-puppetserver pe-puppetdb pe-puppetdb-termini >/dev/null 2>&1; then
+        log_message INFO "Core PE compiler packages already installed; skipping package installation"
+        log_bootstrap_step "install_pe_compiler_packages" "success"
+        return 0
+    fi
+
+    dnf install -y ${PE_COMPILER_PACKAGE_LIST} || {
+        log_message ERROR "Failed installing core PE compiler packages from primary package repo"
+        log_bootstrap_step "install_pe_compiler_packages" "failure"
+        return 1
+    }
+
+    if ! rpm -q pe-puppetserver pe-puppetdb pe-puppetdb-termini >/dev/null 2>&1; then
+        log_message ERROR "Core PE compiler package installation completed without pe-puppetserver/pe-puppetdb/pe-puppetdb-termini"
+        log_bootstrap_step "install_pe_compiler_packages" "failure"
+        return 1
+    fi
+
+    log_bootstrap_step "install_pe_compiler_packages" "success"
+}
+
 run_local_puppet_apply() {
     local rc
 
@@ -199,6 +224,7 @@ compiler_role=${COMPILER_ROLE}
 pe_primary_host=${PE_PRIMARY_HOST}
 pe_primary_port=${PE_PRIMARY_PORT}
 pe_package_repo_url=${PE_PACKAGE_REPO_URL}
+pe_compiler_package_list=${PE_COMPILER_PACKAGE_LIST}
 bootstrap_completed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF
 
@@ -246,6 +272,11 @@ main() {
 
     if ! install_pe_puppet_agent; then
         handle_bootstrap_failure "install_pe_puppet_agent" "could not install PE puppet-agent from primary package repo"
+        return 1
+    fi
+
+    if ! install_pe_compiler_packages; then
+        handle_bootstrap_failure "install_pe_compiler_packages" "could not install core PE compiler packages from primary package repo"
         return 1
     fi
 

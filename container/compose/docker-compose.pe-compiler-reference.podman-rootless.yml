@@ -44,6 +44,7 @@ services:
       PE_PRIMARY_HOST: ${PE_PRIMARY_HOST:-pe-primary}
       PE_PRIMARY_PORT: ${PE_PRIMARY_PORT:-8140}
       PE_CONSOLE_URL: ${PE_CONSOLE_URL:-https://pe-primary:443}
+      PE_COMPILER_PACKAGE_LIST: ${PE_COMPILER_PACKAGE_LIST:-pe-puppet-enterprise-release pe-java17 pe-bouncy-castle-jars pe-license pe-puppetserver pe-puppetdb pe-puppetdb-termini pe-modules pe-tasks pe-backup-tools}
       FACTER_hostname: ${COMPILER_HOSTNAME:-pe-compiler-01}
       FACTER_fqdn: ${COMPILER_FQDN:-pe-compiler-01}
       FACTER_domain: ""
