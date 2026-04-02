@@ -6,6 +6,8 @@ class pe_container_compiler (
   String $compiler_state_dir   = lookup('pe_container_compiler::compiler_state_dir', { default_value => '/puppet/state/compiler' }),
   String $pe_primary_host      = lookup('pe_container_compiler::pe_primary_host'),
   Integer $pe_primary_port     = Integer(lookup('pe_container_compiler::pe_primary_port', { default_value => 8140 })),
+  Integer $pe_puppetdb_port    = Integer(lookup('pe_container_compiler::pe_puppetdb_port', { default_value => 8081 })),
+  Integer $pe_database_port    = Integer(lookup('pe_container_compiler::pe_database_port', { default_value => 5432 })),
   String $pe_console_url       = lookup('pe_container_compiler::pe_console_url', { default_value => "https://${pe_primary_host}:443" }),
   String $pe_package_repo_url  = lookup('pe_container_compiler::pe_package_repo_url', { default_value => "https://${pe_primary_host}:${pe_primary_port}/packages/current/el-9-x86_64.repo" }),
 ) {
@@ -48,6 +50,6 @@ class pe_container_compiler (
     owner   => 'root',
     group   => 'root',
     mode    => '0644',
-    content => "disconnected_compiler_reference=true\ncompiler_fqdn=${compiler_fqdn}\ncompiler_certname=${compiler_certname}\ncompiler_environment=${compiler_environment}\ncompiler_role=${compiler_role}\npe_primary_host=${pe_primary_host}\npe_primary_port=${pe_primary_port}\npe_console_url=${pe_console_url}\npe_package_repo_url=${pe_package_repo_url}\n",
+    content => "disconnected_compiler_reference=true\ncompiler_fqdn=${compiler_fqdn}\ncompiler_certname=${compiler_certname}\ncompiler_environment=${compiler_environment}\ncompiler_role=${compiler_role}\npe_primary_host=${pe_primary_host}\npe_primary_port=${pe_primary_port}\npe_puppetdb_port=${pe_puppetdb_port}\npe_database_port=${pe_database_port}\npe_console_url=${pe_console_url}\npe_package_repo_url=${pe_package_repo_url}\n",
   }
 }

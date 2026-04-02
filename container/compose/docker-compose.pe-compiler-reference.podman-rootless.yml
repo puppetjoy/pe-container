@@ -24,9 +24,10 @@ services:
       - "${COMPILER_HOST_PUPPET_PORT:-18140}:8140"
 
     volumes:
-      - ../../artifacts/runtime/pe-compiler-reference/etc:/etc/puppetlabs
-      - ../../artifacts/runtime/pe-compiler-reference/logs:/var/log/puppetlabs
-      - ../../artifacts/runtime/pe-compiler-reference/state:/puppet/state
+      - ${COMPILER_ETC_PATH:-../../artifacts/runtime/pe-compiler-reference/etc}:/etc/puppetlabs
+      - ${COMPILER_LOGS_PATH:-../../artifacts/runtime/pe-compiler-reference/logs}:/var/log/puppetlabs
+      - ${COMPILER_STATE_PATH:-../../artifacts/runtime/pe-compiler-reference/state}:/puppet/state
+      - ${COMPILER_SHARED_SSL_PATH:-../../artifacts/runtime/pe-compiler-reference/ssl}:/etc/puppetlabs/puppet/ssl
 
     tmpfs:
       - /run
@@ -38,11 +39,14 @@ services:
       COMPILER_STATE_DIR: /puppet/state/compiler
       COMPILER_BOOTSTRAP_DIR: /puppet/compiler
       COMPILER_FQDN: ${COMPILER_FQDN:-pe-compiler-01}
-      COMPILER_CERTNAME: ${COMPILER_CERTNAME:-}
+      COMPILER_CERTNAME: ${COMPILER_CERTNAME:-compiler-pool}
       COMPILER_ENVIRONMENT: ${COMPILER_ENVIRONMENT:-production}
       COMPILER_ROLE: ${COMPILER_ROLE:-reference}
       PE_PRIMARY_HOST: ${PE_PRIMARY_HOST:-pe-primary}
       PE_PRIMARY_PORT: ${PE_PRIMARY_PORT:-8140}
+      PE_PUPPETDB_PORT: ${PE_PUPPETDB_PORT:-8081}
+      PE_DATABASE_PORT: ${PE_DATABASE_PORT:-5432}
+      PE_PUPPETDB_SYNC_INTERVAL_MINUTES: ${PE_PUPPETDB_SYNC_INTERVAL_MINUTES:-5}
       PE_CONSOLE_URL: ${PE_CONSOLE_URL:-https://pe-primary:443}
       PE_COMPILER_PACKAGE_LIST: ${PE_COMPILER_PACKAGE_LIST:-pe-puppet-enterprise-release pe-java17 pe-bouncy-castle-jars pe-license pe-puppetserver pe-puppetdb pe-puppetdb-termini pe-modules pe-tasks pe-backup-tools}
       FACTER_hostname: ${COMPILER_HOSTNAME:-pe-compiler-01}
@@ -60,10 +64,14 @@ networks:
 #   Build image:
 #     CONTAINER_ENGINE=podman make build-compiler-reference COMPILER_IMAGE_VERSION=<version>
 #   Prepare runtime directories:
-#     mkdir -p artifacts/runtime/pe-compiler-reference/{etc,logs,state}
+#     mkdir -p artifacts/runtime/pe-compiler-reference/{etc,logs,state,ssl}
 #   Start:
 #     COMPILER_IMAGE_VERSION=<version> COMPILER_FQDN=<fqdn> \
 #       podman-compose -f container/compose/docker-compose.pe-compiler-reference.podman-rootless.yml up -d --no-build
+#   Prepare a shared compiler-pool certificate once:
+#     container/compiler/scripts/prepare-shared-identity.sh
+#   Prepare one-time primary PostgreSQL access for compiler-pool:
+#     container/compiler/scripts/prepare-primary-puppetdb-access.sh
 #   Restart in-place:
 #     podman-compose -f container/compose/docker-compose.pe-compiler-reference.podman-rootless.yml stop
 #     podman-compose -f container/compose/docker-compose.pe-compiler-reference.podman-rootless.yml start

@@ -115,8 +115,11 @@ The first compiler-container implementation slice now lives alongside the primar
 - compose profile: `container/compose/docker-compose.pe-compiler-reference.podman-rootless.yml`
 - runbook: `container/compiler/docs/reference-compiler.md`
 
-This reference compiler path intentionally stops at local `puppet apply` bootstrap and runtime input rendering. It does not yet automate PE-side compiler trust, registration, or filesync integration.
+This reference compiler path intentionally stops at local `puppet apply` bootstrap and runtime input rendering. It includes helper scripts for shared compiler identity setup, but does not yet automate compiler registration, filesync/code distribution, or real compile traffic.
 It installs `puppet-agent` from the PE primary package repo on first boot rather than from Puppet's public package repository.
+The compiler profile now also supports a shared pool identity via `container/compiler/scripts/prepare-shared-identity.sh`, so multiple replicas can reuse one logical compiler certname and SSL directory.
+For the current PE-profile-based compiler bootstrap, prepare one-time primary PostgreSQL access for that shared identity with `container/compiler/scripts/prepare-primary-puppetdb-access.sh`.
+The validated model is multiple concurrent replicas with separate writable state and one shared `compiler-pool` SSL directory; real agent compile traffic and load-balancer integration are still future work.
 
 ### Compose / Docker-Oriented Profile
 

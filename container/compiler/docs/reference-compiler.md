@@ -12,9 +12,8 @@ It does three things:
 
 It does **not** yet do the hard PE-specific work:
 
-- requesting/signing compiler certificates
-- registering the compiler with PE services
-- enabling compile traffic through PE
+- routing real agent compile traffic through a load balancer
+- proving filesync/code-distribution behavior under compiler-pool replicas
 - recreating a fresh compiler container from persisted state
 
 ## Build
@@ -29,7 +28,7 @@ make build-compiler-reference COMPILER_IMAGE_VERSION=0.1.0
 Create local runtime directories:
 
 ```bash
-mkdir -p artifacts/runtime/pe-compiler-reference/{etc,logs,state}
+mkdir -p artifacts/runtime/pe-compiler-reference/{etc,logs,state,ssl}
 ```
 
 Start the reference compiler on the same network as the PE primary:
@@ -43,26 +42,87 @@ podman-compose -f container/compose/docker-compose.pe-compiler-reference.podman-
 
 The compose profile expects the PE primary network to already exist. The current rootless Podman primary workflow creates `compose_default`, so that is the default network name in the reference compiler profile. Override `PE_NETWORK_NAME` if your compose project uses a different network name.
 
+By default, the compiler profile now assumes a shared logical compiler identity:
+
+- `COMPILER_CERTNAME=compiler-pool`
+- shared SSL storage at `artifacts/runtime/pe-compiler-reference/ssl`
+
+Prepare that shared identity once from a running reference compiler container:
+
+```bash
+container/compiler/scripts/prepare-shared-identity.sh
+```
+
+That helper:
+
+1. writes `csr_attributes.yaml` with `pp_auth_role: pe_compiler`
+2. sets `certname=compiler-pool`
+3. submits a CSR from the compiler container
+4. signs it on the PE primary
+5. downloads the signed cert into the shared SSL directory
+
+Prepare one-time primary PostgreSQL access for that shared compiler identity:
+
+```bash
+container/compiler/scripts/prepare-primary-puppetdb-access.sh
+```
+
+That helper adds `compiler-pool` to the primary PostgreSQL certificate maps for:
+
+- `pe-puppetdb`
+- `pe-puppetdb-migrator`
+- `pe-puppetdb-read`
+
+Once the shared SSL directory exists and the primary PostgreSQL access helper has been run, future compiler replicas should each have their own `COMPILER_ETC_PATH`, `COMPILER_LOGS_PATH`, and `COMPILER_STATE_PATH`, while sharing the same `COMPILER_SHARED_SSL_PATH`.
+
+This shared-pool model has been validated with two concurrent compiler containers:
+
+- `pe-compiler-reference` on host port `18140`
+- `pe-compiler-reference-02` on host port `28140`
+
+Each replica had separate `etc`, `logs`, and `state` mounts while reusing the same `compiler-pool` SSL directory.
+
+Example second replica launch:
+
+```bash
+mkdir -p artifacts/runtime/pe-compiler-reference-02/{etc,logs,state}
+
+COMPILER_IMAGE_VERSION=0.1.0 \
+COMPILER_CONTAINER_NAME=pe-compiler-reference-02 \
+COMPILER_HOSTNAME=pe-compiler-02 \
+COMPILER_FQDN=pe-compiler-02 \
+COMPILER_HOST_PUPPET_PORT=28140 \
+COMPILER_ETC_PATH=$PWD/artifacts/runtime/pe-compiler-reference-02/etc \
+COMPILER_LOGS_PATH=$PWD/artifacts/runtime/pe-compiler-reference-02/logs \
+COMPILER_STATE_PATH=$PWD/artifacts/runtime/pe-compiler-reference-02/state \
+COMPILER_SHARED_SSL_PATH=$PWD/artifacts/runtime/pe-compiler-reference/ssl \
+podman-compose -p pe-compiler-reference-02 \
+  -f container/compose/docker-compose.pe-compiler-reference.podman-rootless.yml \
+  up -d --no-build
+```
+
 ## What Bootstrap Does
 
 At first boot the compiler reference container:
 
-1. validates that systemd and `puppet-agent` are present
+1. validates that systemd is present and that the PE package repo is reachable
 2. derives `COMPILER_FQDN` / `COMPILER_CERTNAME`
-3. verifies that the PE primary package repo is reachable
-4. installs `puppet-agent` from `https://pe-primary:8140/packages/current/el-9-x86_64.repo` by default
-5. installs the core PE compiler packages from that same PE package repo
+3. installs `puppet-agent` from `https://pe-primary:8140/packages/current/el-9-x86_64.repo` by default
+4. installs the core PE compiler packages from that same PE package repo
+5. seeds `/opt/puppetlabs/server/pe_build` so PE profiles can compile locally
 6. writes runtime Hiera data into `/puppet/state/compiler/`
-7. runs local `puppet apply` against the module in `container/compiler/puppet/modules/`
-8. persists a bootstrap summary and marks the container installed
+7. runs local `puppet apply --certname compiler-pool` against PE's installed modules plus the local wrapper module
+8. enables and restarts `pe-puppetdb` and `pe-puppetserver`
+9. persists a bootstrap summary and marks the container installed
 
-The local module currently renders:
+The local module now renders:
 
 - `/etc/puppetlabs/puppet/puppet.conf`
 - `/etc/puppetlabs/facter/facts.d/disconnected_compiler.txt`
 - `/puppet/state/compiler/reference-bootstrap.txt`
+- local PE compiler profile declarations through `puppet_enterprise::profile::master` and `puppet_enterprise::profile::puppetdb`
 
-That gives us a stable local convergence contract before we start layering in PE-specific compiler integration.
+That moves the reference compiler past the pure scaffold stage: it now applies PE's own master and PuppetDB profiles locally with the shared `compiler-pool` certname, but still relies on separate one-time primary preparation for shared-identity database access and does not yet solve compiler code distribution.
 
 The default compiler package set is:
 
@@ -90,5 +150,5 @@ podman exec pe-compiler-reference cat /puppet/state/compiler/bootstrap-summary.t
 
 ## Current Boundary
 
-If this container becomes healthy, it means the local disconnected bootstrap harness is working.
-It does **not** yet mean the container is a functional PE compiler.
+If this container becomes healthy, it means the local disconnected bootstrap harness, shared compiler-pool identity, and PE profile convergence are working.
+It does **not** yet mean the container is a fully functional PE compiler behind a load balancer serving real agent compile traffic.

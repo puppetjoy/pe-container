@@ -17,10 +17,48 @@ COMPILER_ENVIRONMENT="${COMPILER_ENVIRONMENT:-production}"
 COMPILER_ROLE="${COMPILER_ROLE:-reference}"
 PE_PRIMARY_HOST="${PE_PRIMARY_HOST:-pe-primary}"
 PE_PRIMARY_PORT="${PE_PRIMARY_PORT:-8140}"
+PE_PUPPETDB_PORT="${PE_PUPPETDB_PORT:-8081}"
+PE_DATABASE_PORT="${PE_DATABASE_PORT:-5432}"
+PE_PUPPETDB_SYNC_INTERVAL_MINUTES="${PE_PUPPETDB_SYNC_INTERVAL_MINUTES:-5}"
 PE_CONSOLE_URL="${PE_CONSOLE_URL:-https://${PE_PRIMARY_HOST}:443}"
 PE_PACKAGE_REPO_URL="${PE_PACKAGE_REPO_URL:-https://${PE_PRIMARY_HOST}:${PE_PRIMARY_PORT}/packages/current/el-9-x86_64.repo}"
 PE_PACKAGE_REPO_FILE="${PE_PACKAGE_REPO_FILE:-/etc/yum.repos.d/pe-primary-compiler.repo}"
 PE_COMPILER_PACKAGE_LIST="${PE_COMPILER_PACKAGE_LIST:-pe-puppet-enterprise-release pe-java17 pe-bouncy-castle-jars pe-license pe-puppetserver pe-puppetdb pe-puppetdb-termini pe-modules pe-tasks pe-backup-tools}"
+PE_BUILD="${PE_BUILD:-}"
+
+load_pid1_env_fallbacks() {
+    local name
+    local value
+
+    [ -r /proc/1/environ ] || return 0
+
+    for name in \
+        COMPILER_FQDN \
+        COMPILER_CERTNAME \
+        COMPILER_ENVIRONMENT \
+        COMPILER_ROLE \
+        PE_PRIMARY_HOST \
+        PE_PRIMARY_PORT \
+        PE_PUPPETDB_PORT \
+        PE_DATABASE_PORT \
+        PE_PUPPETDB_SYNC_INTERVAL_MINUTES \
+        PE_CONSOLE_URL \
+        PE_PACKAGE_REPO_URL \
+        PE_PACKAGE_REPO_FILE \
+        PE_COMPILER_PACKAGE_LIST \
+        PE_BUILD
+    do
+        if [ -z "${!name:-}" ]; then
+            value="$(tr '\0' '\n' < /proc/1/environ | grep "^${name}=" | head -n 1 | cut -d'=' -f2- || true)"
+            if [ -n "${value}" ]; then
+                printf -v "${name}" '%s' "${value}"
+                export "${name}"
+            fi
+        fi
+    done
+}
+
+load_pid1_env_fallbacks
 
 yaml_escape() {
     printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
@@ -86,8 +124,12 @@ pe_container_compiler::compiler_role: "$(yaml_escape "${COMPILER_ROLE}")"
 pe_container_compiler::compiler_state_dir: "$(yaml_escape "${COMPILER_STATE_DIR}")"
 pe_container_compiler::pe_primary_host: "$(yaml_escape "${PE_PRIMARY_HOST}")"
 pe_container_compiler::pe_primary_port: ${PE_PRIMARY_PORT}
+pe_container_compiler::pe_puppetdb_port: ${PE_PUPPETDB_PORT}
+pe_container_compiler::pe_database_port: ${PE_DATABASE_PORT}
+pe_container_compiler::pe_puppetdb_sync_interval_minutes: ${PE_PUPPETDB_SYNC_INTERVAL_MINUTES}
 pe_container_compiler::pe_console_url: "$(yaml_escape "${PE_CONSOLE_URL}")"
 pe_container_compiler::pe_package_repo_url: "$(yaml_escape "${PE_PACKAGE_REPO_URL}")"
+pe_container_compiler::pe_build: "$(yaml_escape "${PE_BUILD}")"
 EOF
 
     cat > "${COMPILER_HIERA_CONFIG}" <<EOF
@@ -173,6 +215,37 @@ install_pe_compiler_packages() {
     log_bootstrap_step "install_pe_compiler_packages" "success"
 }
 
+ensure_pe_build_metadata() {
+    local rpm_version
+
+    log_bootstrap_step "ensure_pe_build_metadata" "starting"
+
+    if [ -z "${PE_BUILD}" ]; then
+        rpm_version="$(rpm -q pe-puppet-enterprise-release --queryformat '%{VERSION}\n' 2>/dev/null || true)"
+        if [ -n "${rpm_version}" ]; then
+            PE_BUILD="$(printf '%s' "${rpm_version}" | sed -E 's/\.0$//')"
+        fi
+    fi
+
+    if [ -z "${PE_BUILD}" ]; then
+        log_message ERROR "Unable to determine PE build metadata from pe-puppet-enterprise-release"
+        log_bootstrap_step "ensure_pe_build_metadata" "failure"
+        return 1
+    fi
+
+    mkdir -p /opt/puppetlabs/server || {
+        log_bootstrap_step "ensure_pe_build_metadata" "failure"
+        return 1
+    }
+
+    printf '%s\n' "${PE_BUILD}" > /opt/puppetlabs/server/pe_build || {
+        log_bootstrap_step "ensure_pe_build_metadata" "failure"
+        return 1
+    }
+
+    log_bootstrap_step "ensure_pe_build_metadata" "success"
+}
+
 run_local_puppet_apply() {
     local rc
 
@@ -180,8 +253,9 @@ run_local_puppet_apply() {
 
     set +e
     /opt/puppetlabs/bin/puppet apply \
+        --certname "${COMPILER_CERTNAME}" \
         --detailed-exitcodes \
-        --modulepath "${COMPILER_BOOTSTRAP_DIR}/puppet/modules" \
+        --modulepath "/opt/puppetlabs/puppet/modules:${COMPILER_BOOTSTRAP_DIR}/puppet/modules" \
         --hiera_config "${COMPILER_HIERA_CONFIG}" \
         "${COMPILER_BOOTSTRAP_DIR}/puppet/manifests/bootstrap.pp"
     rc=$?
@@ -198,6 +272,30 @@ run_local_puppet_apply() {
             return 1
             ;;
     esac
+}
+
+enable_compiler_services() {
+    log_bootstrap_step "enable_compiler_services" "starting"
+
+    systemctl enable pe-puppetdb pe-puppetserver >/dev/null || {
+        log_message ERROR "Failed enabling pe-puppetdb and pe-puppetserver"
+        log_bootstrap_step "enable_compiler_services" "failure"
+        return 1
+    }
+
+    systemctl restart pe-puppetdb || {
+        log_message ERROR "Failed restarting pe-puppetdb"
+        log_bootstrap_step "enable_compiler_services" "failure"
+        return 1
+    }
+
+    systemctl restart pe-puppetserver || {
+        log_message ERROR "Failed restarting pe-puppetserver"
+        log_bootstrap_step "enable_compiler_services" "failure"
+        return 1
+    }
+
+    log_bootstrap_step "enable_compiler_services" "success"
 }
 
 persist_completion() {
@@ -223,7 +321,11 @@ compiler_environment=${COMPILER_ENVIRONMENT}
 compiler_role=${COMPILER_ROLE}
 pe_primary_host=${PE_PRIMARY_HOST}
 pe_primary_port=${PE_PRIMARY_PORT}
+pe_puppetdb_port=${PE_PUPPETDB_PORT}
+pe_database_port=${PE_DATABASE_PORT}
+pe_puppetdb_sync_interval_minutes=${PE_PUPPETDB_SYNC_INTERVAL_MINUTES}
 pe_package_repo_url=${PE_PACKAGE_REPO_URL}
+pe_build=${PE_BUILD}
 pe_compiler_package_list=${PE_COMPILER_PACKAGE_LIST}
 bootstrap_completed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF
@@ -280,8 +382,23 @@ main() {
         return 1
     fi
 
+    if ! ensure_pe_build_metadata; then
+        handle_bootstrap_failure "ensure_pe_build_metadata" "could not seed PE build metadata for local profile application"
+        return 1
+    fi
+
+    if ! render_runtime_inputs; then
+        handle_bootstrap_failure "render_compiler_runtime_inputs" "could not refresh compiler runtime inputs"
+        return 1
+    fi
+
     if ! run_local_puppet_apply; then
         handle_bootstrap_failure "local_puppet_apply" "compiler bootstrap manifest failed"
+        return 1
+    fi
+
+    if ! enable_compiler_services; then
+        handle_bootstrap_failure "enable_compiler_services" "could not enable compiler services"
         return 1
     fi
 
