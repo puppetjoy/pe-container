@@ -32,6 +32,7 @@ services:
       - ../../artifacts/runtime/pe-primary/opt:/opt/puppetlabs
       - ../../artifacts/runtime/pe-primary/logs:/var/log/puppetlabs
       - ../../artifacts/runtime/pe-primary/state:/puppet/state
+      - ${R10K_PRIVATE_KEY_SOURCE:-../../secrets/r10k-deploy-key}:${R10K_PRIVATE_KEY_STAGING:-/puppet/state/r10k/r10k-deploy-key.host}:ro
       - ${PE_CONF_PATH:-../../config_examples/pe-primary.conf}:/etc/puppetlabs/pe/pe.conf:ro
 
     tmpfs:
@@ -42,6 +43,8 @@ services:
     environment:
       PE_STATE_DIR: /puppet/state
       PE_INSTALLER_STAGING: /puppet/installer-staging
+      R10K_PRIVATE_KEY_PATH: ${R10K_PRIVATE_KEY_PATH:-/etc/puppetlabs/keys/r10k-deploy-key}
+      R10K_PRIVATE_KEY_STAGING: ${R10K_PRIVATE_KEY_STAGING:-/puppet/state/r10k/r10k-deploy-key.host}
       FACTER_hostname: pe-primary
       FACTER_fqdn: pe-primary
       FACTER_domain: ""
@@ -53,7 +56,7 @@ services:
       CODE_MANAGER_TOKEN_LIFETIME: ${CODE_MANAGER_TOKEN_LIFETIME:-17520h}
       CODE_MANAGER_TOKEN_LABEL: ${CODE_MANAGER_TOKEN_LABEL:-bootstrap-deploys-token}
       CODE_MANAGER_TOKEN_FILE: ${CODE_MANAGER_TOKEN_FILE:-/puppet/state/code-manager/deploy-token}
-      CODE_MANAGER_DEPLOY_PAYLOAD: '${CODE_MANAGER_DEPLOY_PAYLOAD:-{"deploy-all": true}}'
+      CODE_MANAGER_DEPLOY_PAYLOAD: ${CODE_MANAGER_DEPLOY_PAYLOAD:-}
 
     restart: unless-stopped
 
@@ -68,6 +71,10 @@ services:
 #     CONTAINER_ENGINE=podman make build PE_VERSION=<version> PE_INSTALLER_TAR_PATH=/abs/path/to/installer.tar.gz
 #   Start:
 #     PE_VERSION=<version> podman-compose -f container/compose/docker-compose.pe-primary.podman-rootless.yml up -d --no-build
+#   Optional: set PE_CONF_PATH to a custom pe.conf
+#   Optional: set R10K_PRIVATE_KEY_SOURCE to a host deploy key path
+#   Optional: set R10K_PRIVATE_KEY_PATH (in-container path), default /etc/puppetlabs/keys/r10k-deploy-key
+#   Optional: set R10K_PRIVATE_KEY_STAGING (in-container read-only staging path), default /puppet/state/r10k/r10k-deploy-key.host
 #   Recreate with persisted state:
 #     podman-compose -f container/compose/docker-compose.pe-primary.podman-rootless.yml down
 #     PE_VERSION=<version> podman-compose -f container/compose/docker-compose.pe-primary.podman-rootless.yml up -d --no-build

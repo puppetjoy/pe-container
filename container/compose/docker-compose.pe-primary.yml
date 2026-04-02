@@ -55,7 +55,7 @@ services:
       CODE_MANAGER_TOKEN_LIFETIME: ${CODE_MANAGER_TOKEN_LIFETIME:-17520h}
       CODE_MANAGER_TOKEN_LABEL: ${CODE_MANAGER_TOKEN_LABEL:-bootstrap-deploys-token}
       CODE_MANAGER_TOKEN_FILE: ${CODE_MANAGER_TOKEN_FILE:-/puppet/state/code-manager/deploy-token}
-      CODE_MANAGER_DEPLOY_PAYLOAD: '${CODE_MANAGER_DEPLOY_PAYLOAD:-{"deploy-all": true}}'
+      CODE_MANAGER_DEPLOY_PAYLOAD: ${CODE_MANAGER_DEPLOY_PAYLOAD:-}
     
     # Restart policy
     restart: unless-stopped
