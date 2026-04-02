@@ -107,6 +107,17 @@ Do not treat `down` followed by `up` as a restart. That destroys the original bo
 
 If your host enforces SELinux, you may need to relabel bind mounts or adjust local policy before the container can manage cgroups under rootless Podman.
 
+### Disconnected Compiler Reference
+
+The first compiler-container implementation slice now lives alongside the primary flow as a separate image and compose profile:
+
+- image build target: `make build-compiler-reference`
+- compose profile: `container/compose/docker-compose.pe-compiler-reference.podman-rootless.yml`
+- runbook: `container/compiler/docs/reference-compiler.md`
+
+This reference compiler path intentionally stops at local `puppet apply` bootstrap and runtime input rendering. It does not yet automate PE-side compiler trust, registration, or filesync integration.
+It installs `puppet-agent` from the PE primary package repo on first boot rather than from Puppet's public package repository.
+
 ### Compose / Docker-Oriented Profile
 
 After build completes, the Docker-oriented compose profile remains available:

@@ -1,4 +1,4 @@
-.PHONY: help build run reset-state healthcheck
+.PHONY: help build build-compiler-reference run reset-state healthcheck
 
 # PE Container Build and Runtime Helpers
 # Usage: make build PE_VERSION=2024.1 PE_INSTALLER_TAR_PATH=/path/to/installer.tar.gz
@@ -10,6 +10,8 @@ PE_INSTALLER_CONTEXT_PATH ?= container/assets/pe-installer/installer.tar.gz
 CONTAINER_NAME ?= pe-primary
 IMAGE_NAME ?= pe-container
 IMAGE_REF ?= $(IMAGE_NAME):$(PE_VERSION)
+COMPILER_IMAGE_NAME ?= pe-compiler-reference
+COMPILER_IMAGE_VERSION ?= dev
 
 help:
 	@echo "Puppet Enterprise Container Commands"
@@ -18,6 +20,7 @@ help:
 	@echo ""
 	@echo "Build targets:"
 	@echo "  make build PE_VERSION=<version> PE_INSTALLER_TAR_PATH=<absolute/path/to/installer.tar.gz>"
+	@echo "  make build-compiler-reference COMPILER_IMAGE_VERSION=<version>"
 	@echo ""
 	@echo "Runtime targets:"
 	@echo "  make run CONTAINER_NAME=<name> IMAGE_NAME=<image> PE_VERSION=<version>"
@@ -25,6 +28,7 @@ help:
 	@echo "  make healthcheck CONTAINER_NAME=<name>"
 	@echo ""
 	@echo "Podman rootless compose profile: container/compose/docker-compose.pe-primary.podman-rootless.yml"
+	@echo "Compiler reference profile: container/compose/docker-compose.pe-compiler-reference.podman-rootless.yml"
 	@echo ""
 
 build:
@@ -71,6 +75,19 @@ build:
 		echo "[Build] FAILED"; \
 		exit $$status; \
 	fi
+
+build-compiler-reference:
+	@if [ -z "$(CONTAINER_ENGINE)" ]; then \
+		echo "ERROR: No supported container engine found (expected podman or docker)"; \
+		exit 1; \
+	fi
+	@echo "[Build] Starting $(CONTAINER_ENGINE) build for compiler reference image ($(COMPILER_IMAGE_NAME):$(COMPILER_IMAGE_VERSION))..."
+	@"$(CONTAINER_ENGINE)" build \
+		--build-arg COMPILER_IMAGE_VERSION="$(COMPILER_IMAGE_VERSION)" \
+		--tag "$(COMPILER_IMAGE_NAME):$(COMPILER_IMAGE_VERSION)" \
+		--tag "$(COMPILER_IMAGE_NAME):latest" \
+		--file container/compiler/Dockerfile \
+		.
 
 run:
 	@if [ -z "$(CONTAINER_ENGINE)" ]; then \

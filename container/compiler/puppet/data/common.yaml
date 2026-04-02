@@ -1,0 +1,4 @@
+pe_container_compiler::compiler_environment: production
+pe_container_compiler::compiler_role: reference
+pe_container_compiler::pe_primary_port: 8140
+pe_container_compiler::pe_package_repo_url: https://pe-primary:8140/packages/current/el-9-x86_64.repo

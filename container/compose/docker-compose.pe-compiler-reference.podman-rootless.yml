@@ -1,0 +1,70 @@
+version: '3.8'
+
+x-podman:
+  in_pod: false
+
+services:
+  pe-compiler-reference:
+    dns_search:
+      - .
+    hostname: ${COMPILER_HOSTNAME:-pe-compiler-01}
+    build:
+      context: ../..
+      dockerfile: container/compiler/Dockerfile
+      args:
+        COMPILER_IMAGE_VERSION: ${COMPILER_IMAGE_VERSION:-dev}
+
+    image: "${COMPILER_IMAGE_NAME:-pe-compiler-reference}:${COMPILER_IMAGE_VERSION:-dev}"
+    container_name: ${COMPILER_CONTAINER_NAME:-pe-compiler-reference}
+
+    networks:
+      - pe-network
+
+    ports:
+      - "${COMPILER_HOST_PUPPET_PORT:-18140}:8140"
+
+    volumes:
+      - ../../artifacts/runtime/pe-compiler-reference/etc:/etc/puppetlabs
+      - ../../artifacts/runtime/pe-compiler-reference/logs:/var/log/puppetlabs
+      - ../../artifacts/runtime/pe-compiler-reference/state:/puppet/state
+
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+
+    environment:
+      PE_STATE_DIR: /puppet/state
+      COMPILER_STATE_DIR: /puppet/state/compiler
+      COMPILER_BOOTSTRAP_DIR: /puppet/compiler
+      COMPILER_FQDN: ${COMPILER_FQDN:-pe-compiler-01}
+      COMPILER_CERTNAME: ${COMPILER_CERTNAME:-}
+      COMPILER_ENVIRONMENT: ${COMPILER_ENVIRONMENT:-production}
+      COMPILER_ROLE: ${COMPILER_ROLE:-reference}
+      PE_PRIMARY_HOST: ${PE_PRIMARY_HOST:-pe-primary}
+      PE_PRIMARY_PORT: ${PE_PRIMARY_PORT:-8140}
+      PE_CONSOLE_URL: ${PE_CONSOLE_URL:-https://pe-primary:443}
+      FACTER_hostname: ${COMPILER_HOSTNAME:-pe-compiler-01}
+      FACTER_fqdn: ${COMPILER_FQDN:-pe-compiler-01}
+      FACTER_domain: ""
+
+    restart: unless-stopped
+
+networks:
+  pe-network:
+    external: true
+    name: ${PE_NETWORK_NAME:-compose_default}
+
+# Usage:
+#   Build image:
+#     CONTAINER_ENGINE=podman make build-compiler-reference COMPILER_IMAGE_VERSION=<version>
+#   Prepare runtime directories:
+#     mkdir -p artifacts/runtime/pe-compiler-reference/{etc,logs,state}
+#   Start:
+#     COMPILER_IMAGE_VERSION=<version> COMPILER_FQDN=<fqdn> \
+#       podman-compose -f container/compose/docker-compose.pe-compiler-reference.podman-rootless.yml up -d --no-build
+#   Restart in-place:
+#     podman-compose -f container/compose/docker-compose.pe-compiler-reference.podman-rootless.yml stop
+#     podman-compose -f container/compose/docker-compose.pe-compiler-reference.podman-rootless.yml start
+#   This profile establishes the disconnected compiler reference bootstrap contract only.
+#   It does not yet perform PE-side compiler registration or trust automation.

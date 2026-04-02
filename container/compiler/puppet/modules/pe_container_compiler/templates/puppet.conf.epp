@@ -1,0 +1,10 @@
+[main]
+certname = <%= $compiler_certname %>
+server = <%= $pe_primary_host %>
+ca_server = <%= $pe_primary_host %>
+environment = <%= $compiler_environment %>
+
+[agent]
+server = <%= $pe_primary_host %>
+certname = <%= $compiler_certname %>
+environment = <%= $compiler_environment %>
