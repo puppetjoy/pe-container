@@ -6,6 +6,7 @@ PRIMARY_PE_CONF_PATH="${PRIMARY_PE_CONF_PATH:-/etc/puppetlabs/enterprise/conf.d/
 PRIMARY_AUTH_CONF_PATH="${PRIMARY_AUTH_CONF_PATH:-/etc/puppetlabs/orchestration-services/conf.d/auth.conf}"
 PRIMARY_PUPPETSERVER_AUTH_CONF_PATH="${PRIMARY_PUPPETSERVER_AUTH_CONF_PATH:-/etc/puppetlabs/puppetserver/conf.d/auth.conf}"
 PRIMARY_PUPPETDB_CERT_ALLOWLIST_PATH="${PRIMARY_PUPPETDB_CERT_ALLOWLIST_PATH:-/etc/puppetlabs/puppetdb/certificate-allowlist}"
+PRIMARY_CONSOLE_CERT_ALLOWLIST_PATH="${PRIMARY_CONSOLE_CERT_ALLOWLIST_PATH:-/etc/puppetlabs/console-services/rbac-certificate-allowlist}"
 PRIMARY_LEGACY_CODE_ENV_PATH="${PRIMARY_LEGACY_CODE_ENV_PATH:-/etc/puppetlabs/code/environments/production}"
 PRIMARY_CERTNAME="${PRIMARY_CERTNAME:-pe-primary}"
 COMPILER_CERTNAMES="${COMPILER_CERTNAMES:-compiler-pool}"
@@ -335,6 +336,20 @@ ensure_puppetdb_certificate_allowlist_entries() {
     done
 }
 
+ensure_console_certificate_allowlist_entries() {
+    local certname
+
+    log "Ensuring primary console-services certificate allowlist includes: ${COMPILER_CERTNAMES}"
+    IFS=',' read -r -a certnames <<< "${COMPILER_CERTNAMES}"
+    for certname in "${certnames[@]}"; do
+        certname="$(printf '%s' "${certname}" | xargs)"
+        [ -n "${certname}" ] || continue
+        primary_exec /bin/bash -lc "
+          grep -Fqx '${certname}' '${PRIMARY_CONSOLE_CERT_ALLOWLIST_PATH}' || printf '%s\n' '${certname}' >> '${PRIMARY_CONSOLE_CERT_ALLOWLIST_PATH}'
+        "
+    done
+}
+
 reload_orchestrator_service() {
     log "Reloading pe-orchestration-services to pick up auth.conf changes"
     if ! primary_exec systemctl reload pe-orchestration-services; then
@@ -353,6 +368,13 @@ reload_puppetdb_service() {
     log "Reloading pe-puppetdb to pick up certificate allowlist changes"
     if ! primary_exec systemctl reload pe-puppetdb; then
         primary_exec systemctl restart pe-puppetdb
+    fi
+}
+
+reload_console_services() {
+    log "Reloading pe-console-services to pick up certificate allowlist changes"
+    if ! primary_exec systemctl reload pe-console-services; then
+        primary_exec systemctl restart pe-console-services
     fi
 }
 
@@ -382,6 +404,11 @@ PY
     primary_exec /bin/bash -lc "
       cat '${PRIMARY_PUPPETDB_CERT_ALLOWLIST_PATH}'
     "
+
+    log "Current primary console-services certificate allowlist"
+    primary_exec /bin/bash -lc "
+      cat '${PRIMARY_CONSOLE_CERT_ALLOWLIST_PATH}'
+    "
 }
 
 main() {
@@ -397,9 +424,11 @@ main() {
     patch_orchestrator_auth_conf
     patch_puppetserver_auth_conf
     ensure_puppetdb_certificate_allowlist_entries
+    ensure_console_certificate_allowlist_entries
     reload_orchestrator_service
     reload_puppetserver_service
     reload_puppetdb_service
+    reload_console_services
     show_results
 }
 

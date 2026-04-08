@@ -74,8 +74,9 @@ That helper does three things:
 - patches the primary's local service allowlists for shared compiler traffic:
   - `/etc/puppetlabs/puppetserver/conf.d/auth.conf` for file-sync API and repo access
   - `/etc/puppetlabs/puppetdb/certificate-allowlist` for PuppetDB HTTPS sync access
+  - `/etc/puppetlabs/console-services/rbac-certificate-allowlist` for classifier access
 
-After it updates `pe.conf`, it runs `puppet agent -t` on `pe-primary` so the PostgreSQL config reflects the shared compiler identity. It then reloads `pe-orchestration-services`, `pe-puppetserver`, and `pe-puppetdb` to pick up the local shared-compiler auth changes.
+After it updates `pe.conf`, it runs `puppet agent -t` on `pe-primary` so the PostgreSQL config reflects the shared compiler identity. It then reloads `pe-orchestration-services`, `pe-puppetserver`, `pe-puppetdb`, and `pe-console-services` to pick up the local shared-compiler auth changes.
 
 It also removes stale local `/etc/puppetlabs/code/...` artifacts from an earlier experiment; it does not write anything into the Code Manager/filesync environment path.
 
