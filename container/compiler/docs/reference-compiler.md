@@ -61,13 +61,25 @@ That helper:
 4. signs it on the PE primary
 5. downloads the signed cert into the shared SSL directory
 
-Prepare one-time primary PostgreSQL access for that shared compiler identity:
+Prepare one-time primary shared-compiler access on the PE primary:
 
 ```bash
-container/compiler/scripts/prepare-primary-puppetdb-access.sh
+container/compiler/scripts/prepare-primary-shared-compiler-access.sh
 ```
 
-That helper adds `compiler-pool` to the primary PostgreSQL certificate maps for:
+That helper does three things:
+
+- adds `compiler-pool` to the primary PostgreSQL certificate allowlist used by PuppetDB through the primary's `pe.conf`
+- patches `/etc/puppetlabs/orchestration-services/conf.d/auth.conf` locally so the orchestrator accepts `compiler-pool` on the PCP broker `/server` endpoint
+- patches the primary's local service allowlists for shared compiler traffic:
+  - `/etc/puppetlabs/puppetserver/conf.d/auth.conf` for file-sync API and repo access
+  - `/etc/puppetlabs/puppetdb/certificate-allowlist` for PuppetDB HTTPS sync access
+
+After it updates `pe.conf`, it runs `puppet agent -t` on `pe-primary` so the PostgreSQL config reflects the shared compiler identity. It then reloads `pe-orchestration-services`, `pe-puppetserver`, and `pe-puppetdb` to pick up the local shared-compiler auth changes.
+
+It also removes stale local `/etc/puppetlabs/code/...` artifacts from an earlier experiment; it does not write anything into the Code Manager/filesync environment path.
+
+The resulting PostgreSQL access covers:
 
 - `pe-puppetdb`
 - `pe-puppetdb-migrator`
@@ -122,7 +134,7 @@ The local module now renders:
 - `/puppet/state/compiler/reference-bootstrap.txt`
 - local PE compiler profile declarations through `puppet_enterprise::profile::master` and `puppet_enterprise::profile::puppetdb`
 
-That moves the reference compiler past the pure scaffold stage: it now applies PE's own master and PuppetDB profiles locally with the shared `compiler-pool` certname, but still relies on separate one-time primary preparation for shared-identity database access and does not yet solve compiler code distribution.
+That moves the reference compiler past the pure scaffold stage: it now applies PE's own master and PuppetDB profiles locally with the shared `compiler-pool` certname, and it relies on separate one-time primary preparation for shared-identity PCP broker and PuppetDB database access. It still does not yet solve compiler code distribution.
 
 The default compiler package set is:
 

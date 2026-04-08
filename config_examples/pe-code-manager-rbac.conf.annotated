@@ -32,6 +32,12 @@
 "puppet_enterprise::puppet_master_host" = "pe-primary"
 "puppet_enterprise::certname" = "pe-primary"
 
+# COMPILER POOL SUPPORT
+# Adds the shared compiler service certname to the primary's PuppetDB
+# database-side certificate mappings. This is the PE-managed part of a
+# typical disconnected compiler-pool deployment.
+"puppet_enterprise::profile::database::private_temp_puppetdb_hosts" = ["compiler-pool"]
+
 # CODE MANAGER CONFIGURATION
 # Enables automatic deployment model (Git-driven Puppet)
 "puppet_enterprise::profile::master::code_manager_auto_configure" = true
