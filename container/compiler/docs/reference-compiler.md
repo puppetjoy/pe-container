@@ -12,7 +12,6 @@ It does three things:
 
 It does **not** yet do the hard PE-specific work:
 
-- routing real agent compile traffic through a load balancer
 - proving filesync/code-distribution behavior under compiler-pool replicas
 - recreating a fresh compiler container from persisted state
 
@@ -94,6 +93,7 @@ This shared-pool model has been validated with two concurrent compiler container
 - `pe-compiler-reference-02` on host port `28140`
 
 Each replica had separate `etc`, `logs`, and `state` mounts while reusing the same `compiler-pool` SSL directory.
+It has also been validated with a temporary `compiler-pool` TCP frontend and a disposable systemd-based agent host: agents can trust the primary CA, compile through the pool VIP, and send reports back to central PuppetDB on the primary.
 
 Example second replica launch:
 
@@ -161,7 +161,58 @@ podman exec pe-compiler-reference journalctl -u pe-compiler-bootstrap.service --
 podman exec pe-compiler-reference cat /puppet/state/compiler/bootstrap-summary.txt
 ```
 
+## Validation Helpers
+
+For repeatable ad hoc validation, this repo now includes two Podman-only helper scripts:
+
+- `container/compiler/scripts/start-validation-load-balancer.sh`
+- `container/compiler/scripts/prepare-validation-agent.sh`
+
+Start the temporary `compiler-pool` HAProxy frontend:
+
+```bash
+container/compiler/scripts/start-validation-load-balancer.sh
+```
+
+That creates `artifacts/runtime/validation/compiler-pool-haproxy.cfg` and starts a `compiler-pool` container on `compose_default` by default, forwarding host `38140` to the internal compiler pool port `8140`.
+
+Then prepare a disposable systemd-based validation host and run one agent convergence:
+
+```bash
+container/compiler/scripts/prepare-validation-agent.sh
+```
+
+That helper:
+
+1. starts `pe-validation-agent-systemd` on the same Podman network
+2. installs `puppet-agent` from `https://pe-primary:8140/packages/current/el-9-x86_64.repo`
+3. configures the agent to use `pe-primary` as the CA and `compiler-pool` as `server` / `server_list`
+4. submits and signs a CSR on the primary if needed
+5. runs `puppet agent -t --verbose`
+
+Useful overrides:
+
+- `PE_NETWORK_NAME=<network>`
+- `LB_BACKENDS=pe-compiler-reference:8140,pe-compiler-reference-02:8140`
+- `VALIDATION_AGENT_CERTNAME=<certname>`
+- `VALIDATION_SERVER=compiler-pool`
+- `VALIDATION_SERVER_LIST=compiler-pool:8140`
+- `RECREATE=true`
+
+To rerun the validation agent later without rebuilding it:
+
+```bash
+container/compiler/scripts/prepare-validation-agent.sh
+```
+
+To remove the helper containers:
+
+```bash
+podman rm -f compiler-pool pe-validation-agent-systemd
+```
+
 ## Current Boundary
 
 If this container becomes healthy, it means the local disconnected bootstrap harness, shared compiler-pool identity, and PE profile convergence are working.
-It does **not** yet mean the container is a fully functional PE compiler behind a load balancer serving real agent compile traffic.
+It now also means real agent compile and report traffic can flow through a temporary `compiler-pool` frontend into the shared-identity compiler replicas.
+It does **not** yet mean the compiler pool is production-ready or that compiler code distribution and lifecycle automation are complete.

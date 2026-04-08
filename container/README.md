@@ -119,7 +119,7 @@ This reference compiler path intentionally stops at local `puppet apply` bootstr
 It installs `puppet-agent` from the PE primary package repo on first boot rather than from Puppet's public package repository.
 The compiler profile now also supports a shared pool identity via `container/compiler/scripts/prepare-shared-identity.sh`, so multiple replicas can reuse one logical compiler certname and SSL directory.
 For the current PE-profile-based compiler bootstrap, prepare one-time primary PostgreSQL access for that shared identity with `container/compiler/scripts/prepare-primary-puppetdb-access.sh`.
-The validated model is multiple concurrent replicas with separate writable state and one shared `compiler-pool` SSL directory; real agent compile traffic and load-balancer integration are still future work.
+The validated model is multiple concurrent replicas with separate writable state and one shared `compiler-pool` SSL directory. Real agent compile/report traffic has been validated through a temporary `compiler-pool` HAProxy frontend and a disposable systemd-based agent host. Supporting helper scripts for that live under `container/compiler/scripts/`.
 
 ### Compose / Docker-Oriented Profile
 
